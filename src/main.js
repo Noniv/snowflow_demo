@@ -35,6 +35,16 @@ import { PostChain } from "./post/postChain.js";
 import { whenReady } from "./core/gpuUtil.js";
 import * as loading from "./core/loading.js";
 
+import { CharacterManager } from "./performance/characterManager.js";
+import {
+    AutomationEngine,
+    createDemonstrationShow,
+    createCombatShow,
+    createCeremonialShow
+} from "./performance/automation.js";
+import { ShowSelectorUI } from "./performance/showSelector.js";
+import { SceneManager, SceneSwitcherUI } from "./scene/sceneManager.js";
+
 // ------------------------------------------------------- module-scope scratch
 const _vel = new Vector3();
 
@@ -163,7 +173,41 @@ async function boot() {
     const post = new PostChain(scene, rig.camera, depthPass, sky);
 
     const overlay = new Overlay({ rig, character });
-    initInput(canvas, { onToggleOverlay: () => overlay.toggle() });
+
+    // ------------------------------------------------- character manager & show system
+    const charManager = new CharacterManager(scene, terrain, sky, shadows);
+    charManager.initialize(5); // 5 characters for demonstration
+
+    const automation = new AutomationEngine(scene, rig, charManager, spells);
+    const showSelector = new ShowSelectorUI();
+
+    // ----------------------------------------------------------- scene manager
+    const sceneManager = new SceneManager();
+    const sceneSwitcher = new SceneSwitcherUI();
+    sceneSwitcher.sync(sceneManager);
+
+    // Show selector toggle (F1 toggles overlay, which toggles both UIs)
+    initInput(canvas, {
+        onToggleOverlay: () => {
+            overlay.toggle();
+            if (overlay.container.classList.contains("show")) {
+                showSelector.hide();
+                sceneSwitcher.hide();
+            } else {
+                showSelector.show();
+                sceneSwitcher.showUI();
+            }
+        }
+    });
+
+    // Global access for console control
+    globalThis.SNOWFLOW = {
+        engine, scene, rig, character, figure, contact, spray, wake, spells,
+        overlay, terrain, sky, shadows, post, depthPass,
+        S, input, perfStats: stats,
+        charManager, automation, showSelector,
+        sceneManager, sceneSwitcher,
+    };
 
     // ------------------------------------------------------------- warm-up
     // Everything that can compile, compiles here — behind the loading screen.
@@ -275,6 +319,15 @@ async function boot() {
             spells.triangles +
             spray.liveCount * 2;
 
+        // Update character manager (AI characters)
+        charManager.update(dt);
+
+        // Update automation engine (shows)
+        automation.update(dt);
+
+        // Update lighting interpolation from automation
+        automation.updateLighting(dt);
+
         sample(dtMs);
         checkSpike(dtMs);
         overlay.update(dtMs, engine);
@@ -284,12 +337,10 @@ async function boot() {
 
     await loading.done();
     setTimeout(() => overlay.resetSpikes(), 800);
-
-    globalThis.SNOWFLOW = {
-        engine, scene, rig, character, figure, contact, spray, wake, spells,
-        overlay, terrain, sky, shadows, post, depthPass,
-        S, input, perfStats: stats,
-    };
+    setTimeout(() => {
+        showSelector.show();
+        automation.startShow(createDemonstrationShow());
+    }, 500);
 }
 
 boot().catch((err) => {
